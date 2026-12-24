@@ -1,4 +1,4 @@
-from .joycon import JoyCon
+from pycon.joycon import JoyCon
 
 
 # Preferably, this class gets merged into the

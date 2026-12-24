@@ -18,6 +18,8 @@ from joydance.constants import (DEFAULT_CONFIG, JOYDANCE_VERSION,
 from pycon import ButtonEventJoyCon, JoyCon
 from pycon.constants import JOYCON_PRODUCT_IDS, JOYCON_VENDOR_ID
 
+from menu_nav import attach_menu_nav_hook
+
 logging.getLogger('asyncio').setLevel(logging.WARNING)
 
 
@@ -80,6 +82,10 @@ async def get_joycon_list(app):
                 battery_level = joycon.get_battery_level()
                 if battery_level > 0:
                     break
+
+            if not getattr(joycon, "_menu_nav_attached", False):
+                attach_menu_nav_hook(joycon)
+                joycon._menu_nav_attached = True
 
             color = '#%02x%02x%02x' % joycon.color_body
 
