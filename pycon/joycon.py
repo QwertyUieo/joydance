@@ -51,7 +51,7 @@ class JoyCon:
         self.color_body = (0x82, 0x82, 0x82)
         self.color_btn = (0x0F, 0x0F, 0x0F)
         self.deadzone = 120  # Raw 12-bit stick deadzone around center (~0x800)
-        self.stick_cal = [0x0A00, 0x0A00, 0x0800, 0x0800, 0x0600, 0x0600]
+        self.stick_cal = [0x500, 0x500, 0x800, 0x800, 0x500, 0x500]
 
         # setup internal state
         self._io_lock = Lock()
@@ -175,13 +175,19 @@ class JoyCon:
 
                 if report[0] == 0x30:
                     self._input_report = bytearray(report[: self._INPUT_REPORT_SIZE])
-                    Thread(target=self._input_hook_caller, daemon=True).start()
+                    try:
+                        self._input_hook_caller()
+                    except Exception as e:
+                        print("input hook error:", e)
         except OSError:
             print("connection closed")
 
     def _input_hook_caller(self):
         for callback in self._input_hooks:
-            callback(self)
+            try:
+                callback(self)
+            except Exception as e:
+                print("input hook error:", e)
 
     def _read_joycon_data(self):
         color_data = self._spi_flash_read(0x6050, 6)
@@ -229,20 +235,18 @@ class JoyCon:
         if not buf or len(buf) < 9:
             return
 
-        x_max = ((buf[1] << 8) & 0xF00) | buf[0]
-        y_max = (buf[2] << 4) | (buf[1] >> 4)
-        x_ctr = ((buf[4] << 8) & 0xF00) | buf[3]
-        y_ctr = (buf[5] << 4) | (buf[4] >> 4)
-        x_min = ((buf[7] << 8) & 0xF00) | buf[6]
-        y_min = (buf[8] << 4) | (buf[7] >> 4)
+        vals = []
+        for i in (0, 3, 6):
+            b0, b1, b2 = buf[i:i + 3]
+            vals.append((((b1 << 8) & 0xF00) | b0, (b2 << 4) | (b1 >> 4)))
 
-        # Sanity-check decoded 12-bit ranges before applying
-        if all(0 < v < 0x0FFF for v in (x_max, y_max, x_ctr, y_ctr, x_min, y_min)):
-            dx_pos = max(1, x_max - x_ctr)
-            dy_pos = max(1, y_max - y_ctr)
-            dx_neg = max(1, x_ctr - x_min)
-            dy_neg = max(1, y_ctr - y_min)
-            self.stick_cal = [dx_pos, dy_pos, x_ctr, y_ctr, dx_neg, dy_neg]
+        if self.is_left():
+            above, center, below = vals
+        else:
+            center, below, above = vals
+
+        if all(0 < v < 0x0FFF for pair in vals for v in pair):
+            self.stick_cal = [*above, *center, *below]
 
     def _setup_sensors(self):
         # Enable 6 axis sensors

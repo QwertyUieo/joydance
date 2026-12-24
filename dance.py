@@ -83,9 +83,11 @@ async def get_joycon_list(app):
                 if battery_level > 0:
                     break
 
-            if not getattr(joycon, "_menu_nav_attached", False):
-                attach_menu_nav_hook(joycon)
-                joycon._menu_nav_attached = True
+            if platform.system() == 'Windows':
+                joycon._running = False  # stop its reader thread
+                app['idle_joycons'].append(joycon)  # but keep the handle open, as before
+            else:
+                joycon.__del__()
 
             color = '#%02x%02x%02x' % joycon.color_body
 
@@ -106,6 +108,7 @@ async def get_joycon_list(app):
             }
 
             app['joycons_info'][dev['serial']] = info
+            app['idle_joycons'] = []
 
         joycons.append(info)
 
@@ -158,6 +161,19 @@ async def connect_joycon(app, ws, data):
         app['joycons_info'][serial]['pairing_code'] = ''
 
     joycon = ButtonEventJoyCon(vendor_id, product_id, serial)
+    if all(j.disconnected for j in app['joydance_connections'].values()):
+        attach_menu_nav_hook(joycon)
+
+    count, start = 0, time.monotonic()
+
+    def meter(jc):
+        nonlocal count, start
+        count += 1
+        if time.monotonic() - start >= 2:
+            print(jc.serial, round(count / (time.monotonic() - start)), "reports/s")
+            count, start = 0, time.monotonic()
+
+    joycon.register_update_hook(meter)
 
     if pairing_method == PairingMethod.OLD.value:
         protocol_version = WsSubprotocolVersion.V1
